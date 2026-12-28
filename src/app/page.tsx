@@ -1,0 +1,782 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { supabase } from "@/lib/supabase";
+
+type Project = {
+  id: number;
+  couple: string;
+  event: string;
+  date: string;
+  venue: string;
+  status: "Aktif" | "Persiapan" | "Selesai";
+  initials: string;
+};
+
+const initialProjects: Project[] = [
+  {
+    id: 1,
+    couple: "Aditya & Citra",
+    event: "Wedding Celebration",
+    date: "18 Januari 2027",
+    venue: "The Grand Ballroom",
+    status: "Aktif",
+    initials: "AC",
+  },
+  {
+    id: 2,
+    couple: "Rizky & Amanda",
+    event: "Akad & Resepsi",
+    date: "24 Januari 2027",
+    venue: "Plataran Heritage",
+    status: "Persiapan",
+    initials: "RA",
+  },
+  {
+    id: 3,
+    couple: "Fajar & Nadine",
+    event: "Wedding Reception",
+    date: "07 Februari 2027",
+    venue: "Royal Ambarrukmo",
+    status: "Aktif",
+    initials: "FN",
+  },
+  {
+    id: 4,
+    couple: "Dimas & Putri",
+    event: "The Wedding Day",
+    date: "15 Desember 2026",
+    venue: "Saraswati Convention",
+    status: "Selesai",
+    initials: "DP",
+  },
+];
+
+const navigation = [
+  { label: "Dashboard", icon: "◫", section: "MAIN" },
+  { label: "Proyek Wedding", icon: "♧", section: "MAIN" },
+  { label: "Undangan Digital", icon: "▤", section: "MAIN" },
+  { label: "QR Wedding Album", icon: "▦", section: "MAIN" },
+  { label: "Media & Galeri", icon: "▧", section: "MANAGEMENT" },
+  { label: "Pengaturan", icon: "⚙", section: "MANAGEMENT" },
+];
+
+
+export default function Home() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) console.error(error.message);
+      setSession(data.session);
+      setChecking(false);
+    });
+
+    const { data: { subscription } } =
+      supabase.auth.onAuthStateChange((_event, newSession) => {
+        if (!active) return;
+        setSession(newSession);
+        setChecking(false);
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut();
+    if (error) alert("Gagal keluar: " + error.message);
+  }
+
+  if (checking) {
+    return (
+      <div className="auth-loading">
+        <div className="auth-loading-mark">W.</div>
+        <p>Memeriksa sesi akun EO...</p>
+      </div>
+    );
+  }
+
+  if (!session) return <LoginScreen />;
+
+  return (
+    <DashboardContent
+      userEmail={session.user.email ?? "Akun EO"}
+      onLogout={handleLogout}
+    />
+  );
+}
+
+function LoginScreen() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoading(true);
+    setErrorMessage("");
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+
+    if (error) {
+      setErrorMessage("Email atau password salah. Silakan periksa kembali.");
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="auth-screen">
+      <section className="auth-card">
+        <div className="auth-brand">
+          <div className="auth-brand-mark">W.</div>
+          <div>
+            <div className="auth-brand-name">WEDDING</div>
+            <div className="auth-brand-subtitle">ORGANIZER STUDIO</div>
+          </div>
+        </div>
+
+        <div className="auth-heading">
+          <span className="auth-eyebrow">PRIVATE WORKSPACE</span>
+          <h1>Selamat datang kembali.</h1>
+          <p>Masuk untuk mengelola proyek wedding Anda.</p>
+        </div>
+
+        <form className="auth-form" onSubmit={handleLogin}>
+          <label htmlFor="eo-email">Email</label>
+          <input
+            id="eo-email"
+            type="email"
+            autoComplete="username"
+            placeholder="Masukkan email akun EO"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+
+          <label htmlFor="eo-password">Password</label>
+          <input
+            id="eo-password"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Masukkan password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+
+          {errorMessage && (
+            <div className="auth-error" role="alert">{errorMessage}</div>
+          )}
+
+          <button className="auth-submit" type="submit" disabled={loading}>
+            {loading ? "Memproses..." : "Masuk ke Workspace"}
+            {!loading && <span>→</span>}
+          </button>
+        </form>
+
+        <div className="auth-footer">
+          Workspace privat · Akses khusus administrator EO
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout: () => void }) {
+  const [today, setToday] = useState("");
+
+  useEffect(() => {
+    setToday(
+      new Date().toLocaleDateString("id-ID", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    );
+  }, []);
+
+  const [activePage, setActivePage] = useState("Dashboard");
+  const [projects, setProjects] = useState(initialProjects);
+  const [search, setSearch] = useState("");
+  const [showModal, setShowModal] = useState(false);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [notification, setNotification] = useState("");
+
+  const [form, setForm] = useState({
+    couple: "",
+    event: "Wedding Celebration",
+    date: "",
+    venue: "",
+  });
+
+  const filteredProjects = useMemo(() => {
+    return projects.filter((project) =>
+      `${project.couple} ${project.event} ${project.venue}`
+        .toLowerCase()
+        .includes(search.toLowerCase())
+    );
+  }, [projects, search]);
+
+  const activeCount = projects.filter((p) => p.status === "Aktif").length;
+  const preparationCount = projects.filter(
+    (p) => p.status === "Persiapan"
+  ).length;
+  const completedCount = projects.filter(
+    (p) => p.status === "Selesai"
+  ).length;
+
+  function showMessage(message: string) {
+    setNotification(message);
+    window.setTimeout(() => setNotification(""), 3000);
+  }
+
+  function createProject(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!form.couple.trim() || !form.date || !form.venue.trim()) {
+      return;
+    }
+
+    const newProject: Project = {
+      id: Date.now(),
+      couple: form.couple,
+      event: form.event,
+      date: new Date(form.date).toLocaleDateString("id-ID", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }),
+      venue: form.venue,
+      status: "Persiapan",
+      initials: form.couple
+        .split("&")
+        .map((part) => part.trim()[0] || "")
+        .join("")
+        .slice(0, 2)
+        .toUpperCase(),
+    };
+
+    setProjects((current) => [newProject, ...current]);
+    setForm({
+      couple: "",
+      event: "Wedding Celebration",
+      date: "",
+      venue: "",
+    });
+    setShowModal(false);
+    setActivePage("Proyek Wedding");
+    showMessage("Proyek wedding berhasil ditambahkan.");
+  }
+
+  function selectPage(label: string) {
+    setActivePage(label);
+    setMobileMenu(false);
+  }
+
+  const pageDescriptions: Record<string, string> = {
+    Dashboard: "Ringkasan aktivitas dan performa wedding organizer Anda.",
+    "Proyek Wedding": "Kelola seluruh proyek pernikahan klien Anda.",
+    "Undangan Digital": "Kelola undangan digital dari setiap proyek wedding.",
+    "QR Wedding Album": "Kelola album foto dan video bersama tamu undangan.",
+    "Media & Galeri": "Kelola seluruh media dari proyek wedding.",
+    Pengaturan: "Pengaturan operasional Wedding Organizer.",
+  };
+
+  return (
+    <main className="app-shell">
+      {mobileMenu && (
+        <button
+          className="mobile-overlay"
+          aria-label="Tutup menu"
+          onClick={() => setMobileMenu(false)}
+        />
+      )}
+
+      <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
+        <div className="brand">
+          <div className="brand-mark">W.</div>
+          <div>
+            <div className="brand-name">WEDDING</div>
+            <div className="brand-subtitle">ORGANIZER STUDIO</div>
+          </div>
+        </div>
+
+        <div className="workspace-label">WORKSPACE</div>
+
+        <div className="workspace-card">
+          <div className="workspace-icon">W</div>
+          <div className="workspace-info">
+            <strong>My Organization</strong>
+            <span>Personal Workspace</span>
+          </div>
+          <span className="workspace-arrow">⌄</span>
+        </div>
+
+        {["MAIN", "MANAGEMENT"].map((section) => (
+          <div key={section}>
+            <div className="nav-heading">
+              {section === "MAIN" ? "MENU UTAMA" : "MANAJEMEN"}
+            </div>
+
+            <nav className="nav-list">
+              {navigation
+                .filter((item) => item.section === section)
+                .map((item) => (
+                  <button
+                    key={item.label}
+                    onClick={() => selectPage(item.label)}
+                    className={`nav-item ${
+                      activePage === item.label ? "nav-active" : ""
+                    }`}
+                  >
+                    <span className="nav-icon">{item.icon}</span>
+                    <span>{item.label}</span>
+                    {item.label === "Proyek Wedding" && (
+                      <span className="nav-count">{projects.length}</span>
+                    )}
+                  </button>
+                ))}
+            </nav>
+          </div>
+        ))}
+
+        <div className="sidebar-bottom">
+          <div className="help-card">
+            <div className="help-icon">✧</div>
+            <strong>Butuh bantuan?</strong>
+            <p>Kelola acara lebih mudah dengan workspace Anda.</p>
+            <button onClick={() => showMessage("Pusat bantuan segera tersedia.")}>
+              Pusat Bantuan →
+            </button>
+          </div>
+
+          <div className="profile">
+            <div className="profile-avatar">EO</div>
+            <div className="profile-info">
+              <strong>Administrator</strong>
+              <span title={userEmail}>{userEmail}</span>
+            </div>
+            <button className="logout-button" onClick={onLogout}>
+              Keluar
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <section className="main-area">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              className="mobile-menu-button"
+              onClick={() => setMobileMenu(true)}
+              aria-label="Buka menu"
+            >
+              ☰
+            </button>
+            <div className="breadcrumb">
+              Workspace <span>/</span>{" "}
+              <strong>{activePage}</strong>
+            </div>
+          </div>
+
+          <div className="topbar-right">
+            <div className="today-label">
+              <span>◷</span>
+              {today}
+            </div>
+            <button
+              className="notification-button"
+              aria-label="Notifikasi"
+              onClick={() => showMessage("Belum ada notifikasi baru.")}
+            >
+              ♧
+              <span />
+            </button>
+          </div>
+        </header>
+
+        <div className="content">
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">YOUR WEDDING WORKSPACE</div>
+              <h1>{activePage}</h1>
+              <p>{pageDescriptions[activePage]}</p>
+            </div>
+
+            <button
+              className="primary-button"
+              onClick={() => setShowModal(true)}
+            >
+              <span>＋</span> Buat Proyek Baru
+            </button>
+          </div>
+
+          {activePage === "Dashboard" && (
+            <>
+              <div className="welcome-banner">
+                <div className="welcome-content">
+                  <div className="welcome-eyebrow">
+                    MONDAY INSPIRATION · WEDDING MANAGEMENT
+                  </div>
+                  <h2>
+                    Setiap momen istimewa,
+                    <br />
+                    dimulai dari perencanaan terbaik.
+                  </h2>
+                  <p>
+                    Pantau proyek, kelola undangan, dan abadikan
+                    setiap cerita pernikahan dalam satu tempat.
+                  </p>
+                  <button
+                    className="banner-button"
+                    onClick={() => setActivePage("Proyek Wedding")}
+                  >
+                    Lihat Proyek Wedding <span>→</span>
+                  </button>
+                </div>
+                <div className="banner-decoration">
+                  <div className="banner-circle circle-one" />
+                  <div className="banner-circle circle-two" />
+                  <div className="banner-flower">✿</div>
+                  <div className="banner-caption">THE ART OF CELEBRATION</div>
+                </div>
+              </div>
+
+              <div className="section-heading">
+                <div>
+                  <h2>Overview</h2>
+                  <p>Ringkasan operasional wedding organizer Anda.</p>
+                </div>
+                <span className="period-label">SEMUA WAKTU</span>
+              </div>
+
+              <div className="stats-grid">
+                <div className="stat-card">
+                  <div className="stat-top">
+                    <span>Total Proyek</span>
+                    <div className="stat-icon gold">♧</div>
+                  </div>
+                  <div className="stat-number">{projects.length}</div>
+                  <div className="stat-note">Seluruh proyek wedding</div>
+                </div>
+
+                <div className="stat-card">
+                  <div className="stat-top">
+                    <span>Proyek Aktif</span>
+                    <div className="stat-icon green">◉</div>
+                  </div>
+                  <div className="stat-number">{activeCount}</div>
+                  <div className="stat-note">Sedang berlangsung</div>
+                </div>
+
+                <div className="stat-card">
+                  <div className="stat-top">
+                    <span>Persiapan</span>
+                    <div className="stat-icon blue">◷</div>
+                  </div>
+                  <div className="stat-number">{preparationCount}</div>
+                  <div className="stat-note">Menunggu pelaksanaan</div>
+                </div>
+
+                <div className="stat-card">
+                  <div className="stat-top">
+                    <span>Selesai</span>
+                    <div className="stat-icon purple">✓</div>
+                  </div>
+                  <div className="stat-number">{completedCount}</div>
+                  <div className="stat-note">Acara telah terlaksana</div>
+                </div>
+              </div>
+
+              <div className="section-heading project-heading">
+                <div>
+                  <h2>Proyek Wedding Terbaru</h2>
+                  <p>Daftar proyek yang sedang Anda kelola.</p>
+                </div>
+                <button
+                  className="text-button"
+                  onClick={() => setActivePage("Proyek Wedding")}
+                >
+                  Lihat Semua →
+                </button>
+              </div>
+
+              <ProjectTable
+                projects={projects.slice(0, 4)}
+                onSelect={() => setActivePage("Proyek Wedding")}
+              />
+
+              <div className="bottom-grid">
+                <div className="bottom-card">
+                  <div className="bottom-card-heading">
+                    <div>
+                      <h3>Modul Workspace</h3>
+                      <p>Akses fitur utama dengan cepat.</p>
+                    </div>
+                    <span>✧</span>
+                  </div>
+                  <div className="module-list">
+                    <button onClick={() => setActivePage("Undangan Digital")}>
+                      <div className="module-icon">▤</div>
+                      <div>
+                        <strong>Undangan Digital</strong>
+                        <span>Buat dan kelola undangan online</span>
+                      </div>
+                      <span className="module-arrow">→</span>
+                    </button>
+                    <button onClick={() => setActivePage("QR Wedding Album")}>
+                      <div className="module-icon">▦</div>
+                      <div>
+                        <strong>QR Wedding Album</strong>
+                        <span>Galeri foto bersama para tamu</span>
+                      </div>
+                      <span className="module-arrow">→</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bottom-card inspiration-card">
+                  <div className="inspiration-label">A NOTE FOR TODAY</div>
+                  <div className="inspiration-quote">
+                    “The best memories are made when every detail is
+                    thoughtfully planned.”
+                  </div>
+                  <div className="inspiration-line" />
+                  <span>WEDDING ORGANIZER STUDIO</span>
+                </div>
+              </div>
+            </>
+          )}
+
+          {activePage === "Proyek Wedding" && (
+            <>
+              <div className="section-heading project-page-heading">
+                <div>
+                  <h2>Semua Proyek</h2>
+                  <p>Kelola data acara dan informasi pasangan.</p>
+                </div>
+                <span className="period-label">{projects.length} PROYEK</span>
+              </div>
+              <div className="search-bar">
+                <span>⌕</span>
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cari nama pasangan, acara, atau lokasi..."
+                />
+              </div>
+              <ProjectTable
+                projects={filteredProjects}
+                onSelect={() => showMessage("Detail proyek akan tersedia pada tahap berikutnya.")}
+              />
+            </>
+          )}
+
+          {activePage !== "Dashboard" &&
+            activePage !== "Proyek Wedding" && (
+              <div className="module-placeholder">
+                <div className="placeholder-symbol">
+                  {activePage === "Undangan Digital"
+                    ? "▤"
+                    : activePage === "QR Wedding Album"
+                    ? "▦"
+                    : activePage === "Media & Galeri"
+                    ? "▧"
+                    : "⚙"}
+                </div>
+                <div className="eyebrow">WORKSPACE MODULE</div>
+                <h2>{activePage}</h2>
+                <p>
+                  Modul ini sudah masuk dalam struktur workspace.
+                  Tahap selanjutnya adalah membangun fungsi lengkap
+                  dan menghubungkannya dengan database.
+                </p>
+                <button
+                  className="primary-button"
+                  onClick={() => setActivePage("Proyek Wedding")}
+                >
+                  Kembali ke Proyek Wedding →
+                </button>
+              </div>
+            )}
+
+          <footer className="footer">
+            <span>© 2026 WEDDING ORGANIZER STUDIO</span>
+            <span>Made for beautiful moments.</span>
+          </footer>
+        </div>
+      </section>
+
+      {showModal && (
+        <div className="modal-backdrop" onClick={() => setShowModal(false)}>
+          <div
+            className="project-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-heading">
+              <div>
+                <div className="eyebrow">NEW WEDDING PROJECT</div>
+                <h2>Buat Proyek Wedding</h2>
+                <p>Masukkan informasi dasar pasangan dan acara.</p>
+              </div>
+              <button
+                className="modal-close"
+                onClick={() => setShowModal(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={createProject}>
+              <label>Nama Pasangan</label>
+              <input
+                required
+                placeholder="Contoh: Aditya & Citra"
+                value={form.couple}
+                onChange={(e) =>
+                  setForm({ ...form, couple: e.target.value })
+                }
+              />
+
+              <label>Jenis Acara</label>
+              <select
+                value={form.event}
+                onChange={(e) =>
+                  setForm({ ...form, event: e.target.value })
+                }
+              >
+                <option>Wedding Celebration</option>
+                <option>Akad & Resepsi</option>
+                <option>Wedding Reception</option>
+                <option>Engagement</option>
+              </select>
+
+              <label>Tanggal Acara</label>
+              <input
+                type="date"
+                required
+                value={form.date}
+                onChange={(e) =>
+                  setForm({ ...form, date: e.target.value })
+                }
+              />
+
+              <label>Lokasi Acara</label>
+              <input
+                required
+                placeholder="Nama gedung atau venue"
+                value={form.venue}
+                onChange={(e) =>
+                  setForm({ ...form, venue: e.target.value })
+                }
+              />
+
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setShowModal(false)}
+                >
+                  Batal
+                </button>
+                <button type="submit" className="primary-button">
+                  Simpan Proyek
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {notification && (
+        <div className="toast">
+          <span>✓</span> {notification}
+        </div>
+      )}
+    </main>
+  );
+}
+
+function ProjectTable({
+  projects,
+  onSelect,
+}: {
+  projects: Project[];
+  onSelect: () => void;
+}) {
+  return (
+    <div className="table-card">
+      <div className="project-table-wrap">
+        <table className="project-table">
+          <thead>
+            <tr>
+              <th>PASANGAN</th>
+              <th>JENIS ACARA</th>
+              <th>TANGGAL</th>
+              <th>LOKASI</th>
+              <th>STATUS</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {projects.map((project) => (
+              <tr key={project.id}>
+                <td>
+                  <div className="couple-cell">
+                    <div className="couple-avatar">{project.initials}</div>
+                    <strong>{project.couple}</strong>
+                  </div>
+                </td>
+                <td>{project.event}</td>
+                <td>{project.date}</td>
+                <td>{project.venue}</td>
+                <td>
+                  <span
+                    className={`status status-${project.status.toLowerCase()}`}
+                  >
+                    <span />
+                    {project.status}
+                  </span>
+                </td>
+                <td>
+                  <button
+                    className="row-action"
+                    onClick={onSelect}
+                    aria-label={`Lihat ${project.couple}`}
+                  >
+                    →
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {projects.length === 0 && (
+              <tr>
+                <td colSpan={6} className="empty-state">
+                  Tidak ada proyek yang cocok dengan pencarian.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="table-footer">
+        <span>Menampilkan {projects.length} proyek</span>
+        <span>Data workspace</span>
+      </div>
+    </div>
+  );
+}
