@@ -21,6 +21,24 @@ type Invitation = {
   slug: string;
   template: "minimalist" | "floral" | "traditional";
   is_published: boolean;
+  content: InvitationContent;
+};
+
+type InvitationContent = {
+  groom_name: string;
+  bride_name: string;
+  groom_parents: string;
+  bride_parents: string;
+  main_photo_url: string;
+  akad_date: string;
+  akad_time: string;
+  reception_date: string;
+  reception_time: string;
+  venue_name: string;
+  venue_address: string;
+  maps_url: string;
+  greeting: string;
+  story: string;
 };
 
 function mapWedding(row: {
@@ -219,6 +237,25 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
   const [selectedTemplate, setSelectedTemplate] =
     useState<Invitation["template"]>("minimalist");
   const [savingInvitation, setSavingInvitation] = useState(false);
+  const [editingInvitationId, setEditingInvitationId] = useState("");
+  const [previewInvitation, setPreviewInvitation] = useState<Invitation | null>(null);
+  const [savingEditor, setSavingEditor] = useState(false);
+  const [editorContent, setEditorContent] = useState<InvitationContent>({
+    groom_name: "",
+    bride_name: "",
+    groom_parents: "",
+    bride_parents: "",
+    main_photo_url: "",
+    akad_date: "",
+    akad_time: "",
+    reception_date: "",
+    reception_time: "",
+    venue_name: "",
+    venue_address: "",
+    maps_url: "",
+    greeting: "",
+    story: "",
+  });
   const [search, setSearch] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -298,7 +335,7 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
     async function loadInvitations() {
       const { data, error } = await supabase
         .from("invitations")
-        .select("id, wedding_id, slug, template, is_published")
+        .select("id, wedding_id, slug, template, is_published, content")
         .order("created_at", { ascending: false });
 
       if (error) {
@@ -427,7 +464,7 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
           },
           is_published: false,
         })
-        .select("id, wedding_id, slug, template, is_published")
+        .select("id, wedding_id, slug, template, is_published, content")
         .single();
 
       if (error) {
@@ -455,6 +492,79 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
     } finally {
       setSavingInvitation(false);
     }
+  }
+
+  function openInvitationEditor(invitation: Invitation) {
+    const content = invitation.content || {};
+
+    setEditorContent({
+      groom_name: content.groom_name || "",
+      bride_name: content.bride_name || "",
+      groom_parents: content.groom_parents || "",
+      bride_parents: content.bride_parents || "",
+      main_photo_url: content.main_photo_url || "",
+      akad_date: content.akad_date || "",
+      akad_time: content.akad_time || "",
+      reception_date: content.reception_date || "",
+      reception_time: content.reception_time || "",
+      venue_name: content.venue_name || "",
+      venue_address: content.venue_address || "",
+      maps_url: content.maps_url || "",
+      greeting: content.greeting || "Dengan penuh kebahagiaan, kami mengundang Anda.",
+      story: content.story || "",
+    });
+
+    setEditingInvitationId(invitation.id);
+  }
+
+  async function saveInvitationEditor() {
+    if (!editingInvitationId) return;
+
+    setSavingEditor(true);
+
+    try {
+      const { data, error } = await supabase
+        .from("invitations")
+        .update({ content: editorContent })
+        .eq("id", editingInvitationId)
+        .select("id, wedding_id, slug, template, is_published, content")
+        .single();
+
+      if (error) {
+        console.error("Gagal menyimpan isi undangan:", error);
+        showMessage("Gagal menyimpan perubahan undangan.");
+        return;
+      }
+
+      setInvitations((current) =>
+        current.map((item) =>
+          item.id === editingInvitationId
+            ? {
+                ...data,
+                template: data.template as Invitation["template"],
+                content: data.content as InvitationContent,
+              }
+            : item
+        )
+      );
+
+      showMessage("Isi undangan berhasil disimpan.");
+    } catch (error) {
+      console.error(error);
+      showMessage("Terjadi kesalahan saat menyimpan undangan.");
+    } finally {
+      setSavingEditor(false);
+    }
+  }
+
+  function updateEditorField(
+    field: keyof InvitationContent,
+    value: string
+  ) {
+    setEditorContent((current) => ({
+      ...current,
+      [field]: value,
+    }));
   }
 
   function selectPage(label: string) {
@@ -879,6 +989,280 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
                 </div>
               </div>
 
+              {editingInvitationId && (
+                <div className="invitation-editor-card">
+                  <div className="invitation-section-heading">
+                    <div>
+                      <div className="eyebrow">INVITATION EDITOR</div>
+                      <h3>Edit Isi Undangan</h3>
+                      <p>Lengkapi informasi pasangan dan acara pernikahan.</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="editor-back-button"
+                      onClick={() => setEditingInvitationId("")}
+                    >
+                      ← Kembali
+                    </button>
+                  </div>
+
+                  <div className="editor-form-section">
+                    <h4>Informasi Mempelai</h4>
+                    <div className="editor-form-grid">
+                      <label>
+                        Nama Mempelai Pria
+                        <input
+                          value={editorContent.groom_name}
+                          onChange={(e) => updateEditorField("groom_name", e.target.value)}
+                          placeholder="Nama lengkap mempelai pria"
+                        />
+                      </label>
+                      <label>
+                        Nama Mempelai Wanita
+                        <input
+                          value={editorContent.bride_name}
+                          onChange={(e) => updateEditorField("bride_name", e.target.value)}
+                          placeholder="Nama lengkap mempelai wanita"
+                        />
+                      </label>
+                      <label>
+                        Orang Tua Mempelai Pria
+                        <input
+                          value={editorContent.groom_parents}
+                          onChange={(e) => updateEditorField("groom_parents", e.target.value)}
+                          placeholder="Putra dari Bapak ... dan Ibu ..."
+                        />
+                      </label>
+                      <label>
+                        Orang Tua Mempelai Wanita
+                        <input
+                          value={editorContent.bride_parents}
+                          onChange={(e) => updateEditorField("bride_parents", e.target.value)}
+                          placeholder="Putri dari Bapak ... dan Ibu ..."
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="editor-form-section">
+                    <h4>Foto Pasangan</h4>
+                    <label>
+                      URL Foto Utama
+                      <input
+                        type="url"
+                        value={editorContent.main_photo_url}
+                        onChange={(e) => updateEditorField("main_photo_url", e.target.value)}
+                        placeholder="https://alamat-foto.com/foto.jpg"
+                      />
+                    </label>
+                    <p className="editor-help">
+                      Masukkan URL foto yang dapat diakses publik. Upload foto langsung akan kita bangun pada tahap berikutnya.
+                    </p>
+                    {editorContent.main_photo_url && (
+                      <img
+                        className="editor-photo-preview"
+                        src={editorContent.main_photo_url}
+                        alt="Preview foto pasangan"
+                      />
+                    )}
+                  </div>
+
+                  <div className="editor-form-section">
+                    <h4>Jadwal Akad Nikah</h4>
+                    <div className="editor-form-grid">
+                      <label>
+                        Tanggal Akad
+                        <input
+                          type="date"
+                          value={editorContent.akad_date}
+                          onChange={(e) => updateEditorField("akad_date", e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Waktu Akad
+                        <input
+                          type="time"
+                          value={editorContent.akad_time}
+                          onChange={(e) => updateEditorField("akad_time", e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="editor-form-section">
+                    <h4>Jadwal Resepsi</h4>
+                    <div className="editor-form-grid">
+                      <label>
+                        Tanggal Resepsi
+                        <input
+                          type="date"
+                          value={editorContent.reception_date}
+                          onChange={(e) => updateEditorField("reception_date", e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Waktu Resepsi
+                        <input
+                          type="time"
+                          value={editorContent.reception_time}
+                          onChange={(e) => updateEditorField("reception_time", e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="editor-form-section">
+                    <h4>Lokasi Acara</h4>
+                    <div className="editor-form-grid">
+                      <label>
+                        Nama Gedung / Tempat
+                        <input
+                          value={editorContent.venue_name}
+                          onChange={(e) => updateEditorField("venue_name", e.target.value)}
+                          placeholder="Nama tempat acara"
+                        />
+                      </label>
+                      <label>
+                        Link Google Maps
+                        <input
+                          type="url"
+                          value={editorContent.maps_url}
+                          onChange={(e) => updateEditorField("maps_url", e.target.value)}
+                          placeholder="https://maps.google.com/..."
+                        />
+                      </label>
+                    </div>
+                    <label>
+                      Alamat Lengkap
+                      <textarea
+                        value={editorContent.venue_address}
+                        onChange={(e) => updateEditorField("venue_address", e.target.value)}
+                        placeholder="Alamat lengkap lokasi acara"
+                        rows={3}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="editor-form-section">
+                    <h4>Konten Undangan</h4>
+                    <label>
+                      Kata Pembuka
+                      <textarea
+                        value={editorContent.greeting}
+                        onChange={(e) => updateEditorField("greeting", e.target.value)}
+                        rows={3}
+                      />
+                    </label>
+                    <label>
+                      Cerita Pasangan
+                      <textarea
+                        value={editorContent.story}
+                        onChange={(e) => updateEditorField("story", e.target.value)}
+                        placeholder="Tuliskan cerita singkat perjalanan cinta pasangan..."
+                        rows={5}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="editor-save-actions">
+                    <span>Pastikan informasi sudah benar sebelum disimpan.</span>
+                    <button
+                      type="button"
+                      className="primary-button"
+                      disabled={savingEditor}
+                      onClick={saveInvitationEditor}
+                    >
+                      {savingEditor ? "Menyimpan..." : "Simpan Perubahan"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+
+              {previewInvitation && (
+                <div className={`invitation-preview-card preview-${previewInvitation.template}`}>
+                  <div className="invitation-preview-toolbar">
+                    <div>
+                      <div className="eyebrow">INVITATION PREVIEW</div>
+                      <h3>Preview Undangan Digital</h3>
+                      <p>Pratinjau ini belum dipublikasikan.</p>
+                    </div>
+                    <button type="button" className="editor-back-button"
+                      onClick={() => setPreviewInvitation(null)}>
+                      Tutup Preview
+                    </button>
+                  </div>
+
+                  <div className="invitation-preview-paper">
+                    <div className="preview-decoration">✦</div>
+                    <span className="preview-overline">
+                      {previewInvitation.template === "traditional"
+                        ? "UNDANGAN PERNIKAHAN" : "THE WEDDING OF"}
+                    </span>
+
+                    {previewInvitation.content.main_photo_url && (
+                      <img className="preview-main-photo"
+                        src={previewInvitation.content.main_photo_url}
+                        alt="Foto pasangan" />
+                    )}
+
+                    <h2>
+                      {previewInvitation.content.groom_name || "Nama Mempelai Pria"}
+                      <span className="preview-and">&</span>
+                      {previewInvitation.content.bride_name || "Nama Mempelai Wanita"}
+                    </h2>
+
+                    <p className="preview-greeting">
+                      {previewInvitation.content.greeting || "Dengan penuh kebahagiaan, kami mengundang Anda."}
+                    </p>
+
+                    {(previewInvitation.content.groom_parents || previewInvitation.content.bride_parents) && (
+                      <div className="preview-parents">
+                        {previewInvitation.content.groom_parents && <p>{previewInvitation.content.groom_parents}</p>}
+                        {previewInvitation.content.bride_parents && <p>{previewInvitation.content.bride_parents}</p>}
+                      </div>
+                    )}
+
+                    <div className="preview-event-grid">
+                      <div>
+                        <span>AKAD NIKAH</span>
+                        <strong>{previewInvitation.content.akad_date || "Tanggal belum diisi"}</strong>
+                        <p>{previewInvitation.content.akad_time || "Waktu belum diisi"}</p>
+                      </div>
+                      <div>
+                        <span>RESEPSI</span>
+                        <strong>{previewInvitation.content.reception_date || "Tanggal belum diisi"}</strong>
+                        <p>{previewInvitation.content.reception_time || "Waktu belum diisi"}</p>
+                      </div>
+                    </div>
+
+                    <div className="preview-venue">
+                      <span>LOKASI ACARA</span>
+                      <h3>{previewInvitation.content.venue_name || "Nama lokasi belum diisi"}</h3>
+                      <p>{previewInvitation.content.venue_address || "Alamat belum diisi"}</p>
+                      {previewInvitation.content.maps_url && (
+                        <a href={previewInvitation.content.maps_url}
+                          target="_blank" rel="noreferrer">
+                          Buka Google Maps ↗
+                        </a>
+                      )}
+                    </div>
+
+                    {previewInvitation.content.story && (
+                      <div className="preview-story">
+                        <span>OUR STORY</span>
+                        <p>{previewInvitation.content.story}</p>
+                      </div>
+                    )}
+
+                    <div className="preview-closing">
+                      Terima kasih atas doa dan kehadiran Anda.
+                    </div>
+                    <div className="preview-decoration">✦</div>
+                  </div>
+                </div>
+              )}
+
               <div className="invitation-list-card">
                 <div className="invitation-section-heading">
                   <div>
@@ -912,6 +1296,20 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
                             <strong>{project?.couple || "Proyek Wedding"}</strong>
                             <span>{names[invitation.template]} · /undangan/{invitation.slug}</span>
                           </div>
+                          <button
+                            type="button"
+                            className="invitation-preview-button"
+                            onClick={() => setPreviewInvitation(invitation)}
+                          >
+                            Preview
+                          </button>
+                          <button
+                            type="button"
+                            className="invitation-edit-button"
+                            onClick={() => openInvitationEditor(invitation)}
+                          >
+                            Edit
+                          </button>
                           <span className={invitation.is_published ? "invitation-status published" : "invitation-status draft"}>
                             {invitation.is_published ? "Published" : "Draft"}
                           </span>
