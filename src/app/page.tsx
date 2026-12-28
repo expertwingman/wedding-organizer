@@ -6,7 +6,7 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 
 type Project = {
-  id: number;
+  id: string;
   couple: string;
   event: string;
   date: string;
@@ -15,44 +15,38 @@ type Project = {
   initials: string;
 };
 
-const initialProjects: Project[] = [
-  {
-    id: 1,
-    couple: "Aditya & Citra",
-    event: "Wedding Celebration",
-    date: "18 Januari 2027",
-    venue: "The Grand Ballroom",
-    status: "Aktif",
-    initials: "AC",
-  },
-  {
-    id: 2,
-    couple: "Rizky & Amanda",
-    event: "Akad & Resepsi",
-    date: "24 Januari 2027",
-    venue: "Plataran Heritage",
-    status: "Persiapan",
-    initials: "RA",
-  },
-  {
-    id: 3,
-    couple: "Fajar & Nadine",
-    event: "Wedding Reception",
-    date: "07 Februari 2027",
-    venue: "Royal Ambarrukmo",
-    status: "Aktif",
-    initials: "FN",
-  },
-  {
-    id: 4,
-    couple: "Dimas & Putri",
-    event: "The Wedding Day",
-    date: "15 Desember 2026",
-    venue: "Saraswati Convention",
-    status: "Selesai",
-    initials: "DP",
-  },
-];
+function mapWedding(row: {
+  id: string;
+  couple_names: string;
+  event_name: string;
+  event_date: string;
+  venue_name: string;
+  status: string;
+}): Project {
+  return {
+    id: row.id,
+    couple: row.couple_names,
+    event: row.event_name,
+    date: new Date(row.event_date + "T00:00:00").toLocaleDateString("id-ID", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    }),
+    venue: row.venue_name,
+    status:
+      row.status === "active"
+        ? "Aktif"
+        : row.status === "completed" || row.status === "archived"
+          ? "Selesai"
+          : "Persiapan",
+    initials: row.couple_names
+      .split("&")
+      .map((part) => part.trim()[0] || "")
+      .join("")
+      .slice(0, 2)
+      .toUpperCase(),
+  };
+}
 
 const navigation = [
   { label: "Dashboard", icon: "◫", section: "MAIN" },
@@ -210,7 +204,8 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
   }, []);
 
   const [activePage, setActivePage] = useState("Dashboard");
-  const [projects, setProjects] = useState(initialProjects);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [savingProject, setSavingProject] = useState(false);
   const [search, setSearch] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -244,42 +239,99 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
     window.setTimeout(() => setNotification(""), 3000);
   }
 
-  function createProject(e: React.FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadProjects() {
+      const { data: userResult, error: userError } =
+        await supabase.auth.getUser();
+
+      if (userError || !userResult.user) {
+        if (isMounted) {
+          showMessage("Sesi login tidak ditemukan. Silakan login kembali.");
+        }
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("weddings")
+        .select("id, couple_names, event_name, event_date, venue_name, status")
+        .eq("owner_id", userResult.user.id)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("Gagal memuat proyek wedding:", error);
+        if (isMounted) {
+          showMessage("Gagal mengambil data proyek dari database.");
+        }
+        return;
+      }
+
+      if (isMounted) {
+        setProjects((data || []).map((row) => mapWedding(row)));
+      }
+    }
+
+    loadProjects();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  async function createProject(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     if (!form.couple.trim() || !form.date || !form.venue.trim()) {
       return;
     }
 
-    const newProject: Project = {
-      id: Date.now(),
-      couple: form.couple,
-      event: form.event,
-      date: new Date(form.date).toLocaleDateString("id-ID", {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-      }),
-      venue: form.venue,
-      status: "Persiapan",
-      initials: form.couple
-        .split("&")
-        .map((part) => part.trim()[0] || "")
-        .join("")
-        .slice(0, 2)
-        .toUpperCase(),
-    };
+    setSavingProject(true);
 
-    setProjects((current) => [newProject, ...current]);
-    setForm({
-      couple: "",
-      event: "Wedding Celebration",
-      date: "",
-      venue: "",
-    });
-    setShowModal(false);
-    setActivePage("Proyek Wedding");
-    showMessage("Proyek wedding berhasil ditambahkan.");
+    try {
+      const { data: userResult, error: userError } =
+        await supabase.auth.getUser();
+
+      if (userError || !userResult.user) {
+        showMessage("Sesi login tidak ditemukan. Silakan login kembali.");
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("weddings")
+        .insert({
+          owner_id: userResult.user.id,
+          couple_names: form.couple.trim(),
+          event_name: form.event,
+          event_date: form.date,
+          venue_name: form.venue.trim(),
+          status: "preparation",
+        })
+        .select("id, couple_names, event_name, event_date, venue_name, status")
+        .single();
+
+      if (error) {
+        console.error("Gagal menyimpan proyek wedding:", error);
+        showMessage("Gagal menyimpan proyek. Periksa koneksi dan kebijakan database.");
+        return;
+      }
+
+      setProjects((current) => [mapWedding(data), ...current]);
+      setForm({
+        couple: "",
+        event: "Wedding Celebration",
+        date: "",
+        venue: "",
+      });
+      setShowModal(false);
+      setActivePage("Proyek Wedding");
+      showMessage("Proyek wedding berhasil disimpan ke database.");
+    } catch (error) {
+      console.error("Kesalahan saat menyimpan proyek:", error);
+      showMessage("Terjadi kesalahan saat menyimpan proyek.");
+    } finally {
+      setSavingProject(false);
+    }
   }
 
   function selectPage(label: string) {
@@ -693,8 +745,12 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
                 >
                   Batal
                 </button>
-                <button type="submit" className="primary-button">
-                  Simpan Proyek
+                <button
+                  type="submit"
+                  className="primary-button"
+                  disabled={savingProject}
+                >
+                  {savingProject ? "Menyimpan..." : "Simpan Proyek"}
                 </button>
               </div>
             </form>
