@@ -15,6 +15,14 @@ type Project = {
   initials: string;
 };
 
+type Invitation = {
+  id: string;
+  wedding_id: string;
+  slug: string;
+  template: "minimalist" | "floral" | "traditional";
+  is_published: boolean;
+};
+
 function mapWedding(row: {
   id: string;
   couple_names: string;
@@ -206,6 +214,11 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
   const [activePage, setActivePage] = useState("Dashboard");
   const [projects, setProjects] = useState<Project[]>([]);
   const [savingProject, setSavingProject] = useState(false);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [selectedWeddingId, setSelectedWeddingId] = useState("");
+  const [selectedTemplate, setSelectedTemplate] =
+    useState<Invitation["template"]>("minimalist");
+  const [savingInvitation, setSavingInvitation] = useState(false);
   const [search, setSearch] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -279,6 +292,36 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+
+    async function loadInvitations() {
+      const { data, error } = await supabase
+        .from("invitations")
+        .select("id, wedding_id, slug, template, is_published")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("Gagal memuat undangan:", error);
+        if (active) showMessage("Gagal memuat daftar undangan.");
+        return;
+      }
+
+      if (active) {
+        setInvitations((data || []).map((row) => ({
+          ...row,
+          template: row.template as Invitation["template"],
+        })));
+      }
+    }
+
+    loadInvitations();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   async function createProject(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
@@ -331,6 +374,86 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
       showMessage("Terjadi kesalahan saat menyimpan proyek.");
     } finally {
       setSavingProject(false);
+    }
+  }
+
+  async function createInvitation() {
+    if (!selectedWeddingId) {
+      showMessage("Pilih proyek wedding terlebih dahulu.");
+      return;
+    }
+
+    const project = projects.find(
+      (item) => item.id === selectedWeddingId
+    );
+
+    if (!project) {
+      showMessage("Proyek wedding tidak ditemukan.");
+      return;
+    }
+
+    if (invitations.some(
+      (item) => item.wedding_id === selectedWeddingId
+    )) {
+      showMessage("Proyek ini sudah memiliki undangan.");
+      return;
+    }
+
+    setSavingInvitation(true);
+
+    try {
+      const slugBase = project.couple
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+
+      const slug =
+        (slugBase || "undangan") + "-" + Date.now().toString(36);
+
+      const { data, error } = await supabase
+        .from("invitations")
+        .insert({
+          wedding_id: selectedWeddingId,
+          slug,
+          template: selectedTemplate,
+          content: {
+            couple_names: project.couple,
+            event_name: project.event,
+            event_date: project.date,
+            venue_name: project.venue,
+            greeting: "Dengan penuh kebahagiaan, kami mengundang Anda.",
+          },
+          is_published: false,
+        })
+        .select("id, wedding_id, slug, template, is_published")
+        .single();
+
+      if (error) {
+        console.error("Gagal membuat undangan:", error);
+        showMessage(
+          error.code === "23505"
+            ? "Proyek ini sudah memiliki undangan."
+            : "Gagal menyimpan undangan ke database."
+        );
+        return;
+      }
+
+      setInvitations((current) => [
+        {
+          ...data,
+          template: data.template as Invitation["template"],
+        },
+        ...current,
+      ]);
+
+      showMessage("Undangan berhasil dibuat sebagai Draft.");
+    } catch (error) {
+      console.error(error);
+      showMessage("Terjadi kesalahan saat membuat undangan.");
+    } finally {
+      setSavingInvitation(false);
     }
   }
 
@@ -638,17 +761,179 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
             </>
           )}
 
+          {activePage === "Undangan Digital" && (
+            <section className="invitation-workspace">
+              <div className="invitation-intro">
+                <div>
+                  <div className="eyebrow">DIGITAL INVITATION STUDIO</div>
+                  <h2>Kelola Undangan Digital</h2>
+                  <p>Buat undangan elegan yang terhubung dengan proyek wedding Anda.</p>
+                </div>
+                <div className="invitation-total">
+                  <span>Total Undangan</span>
+                  <strong>{invitations.length}</strong>
+                </div>
+              </div>
+
+              <div className="invitation-create-card">
+                <div className="invitation-section-heading">
+                  <div>
+                    <div className="eyebrow">NEW INVITATION</div>
+                    <h3>Buat Undangan Baru</h3>
+                    <p>Satu proyek wedding hanya memiliki satu undangan.</p>
+                  </div>
+                  <span className="invitation-step">01 / CREATE</span>
+                </div>
+
+                <label className="invitation-label">Pilih Proyek Wedding</label>
+                <select
+                  className="invitation-select"
+                  value={selectedWeddingId}
+                  onChange={(e) => setSelectedWeddingId(e.target.value)}
+                >
+                  <option value="">Pilih proyek wedding...</option>
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.couple} — {project.date}
+                    </option>
+                  ))}
+                </select>
+
+                {selectedWeddingId && (() => {
+                  const project = projects.find(
+                    (item) => item.id === selectedWeddingId
+                  );
+                  return project ? (
+                    <div className="invitation-project-preview">
+                      <strong>{project.couple}</strong>
+                      <span>{project.event} · {project.venue}</span>
+                      <span>{project.date}</span>
+                    </div>
+                  ) : null;
+                })()}
+
+                <div className="invitation-section-heading template-heading">
+                  <div>
+                    <h3>Pilih Template</h3>
+                    <p>Pilih desain awal undangan.</p>
+                  </div>
+                </div>
+
+                <div className="invitation-template-grid">
+                  <button
+                    type="button"
+                    className={selectedTemplate === "minimalist" ? "invitation-template selected" : "invitation-template"}
+                    onClick={() => setSelectedTemplate("minimalist")}
+                  >
+                    <div className="template-preview template-minimal">
+                      <span>THE WEDDING OF</span>
+                      <strong>A &amp; C</strong>
+                      <i>Save the Date</i>
+                    </div>
+                    <strong>Minimalist</strong>
+                    <span>Modern · Clean · Timeless</span>
+                    {selectedTemplate === "minimalist" && <b className="template-selected">TERPILIH</b>}
+                  </button>
+
+                  <button
+                    type="button"
+                    className={selectedTemplate === "floral" ? "invitation-template selected" : "invitation-template"}
+                    onClick={() => setSelectedTemplate("floral")}
+                  >
+                    <div className="template-preview template-floral">
+                      <span>THE WEDDING OF</span>
+                      <strong>A &amp; C</strong>
+                      <i>Our Special Day</i>
+                    </div>
+                    <strong>Floral Elegant</strong>
+                    <span>Romantic · Soft · Graceful</span>
+                    {selectedTemplate === "floral" && <b className="template-selected">TERPILIH</b>}
+                  </button>
+
+                  <button
+                    type="button"
+                    className={selectedTemplate === "traditional" ? "invitation-template selected" : "invitation-template"}
+                    onClick={() => setSelectedTemplate("traditional")}
+                  >
+                    <div className="template-preview template-traditional">
+                      <span>UNDANGAN PERNIKAHAN</span>
+                      <strong>A &amp; C</strong>
+                      <i>Dengan Hormat</i>
+                    </div>
+                    <strong>Traditional Indonesian</strong>
+                    <span>Classic · Cultural · Elegant</span>
+                    {selectedTemplate === "traditional" && <b className="template-selected">TERPILIH</b>}
+                  </button>
+                </div>
+
+                <div className="invitation-create-actions">
+                  <span>Undangan akan disimpan sebagai Draft.</span>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    disabled={savingInvitation || projects.length === 0}
+                    onClick={createInvitation}
+                  >
+                    {savingInvitation ? "Menyimpan..." : "Buat Undangan"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="invitation-list-card">
+                <div className="invitation-section-heading">
+                  <div>
+                    <div className="eyebrow">YOUR INVITATIONS</div>
+                    <h3>Daftar Undangan</h3>
+                  </div>
+                </div>
+
+                {invitations.length === 0 ? (
+                  <div className="invitation-empty">
+                    <span>▤</span>
+                    <strong>Belum ada undangan digital</strong>
+                    <p>Buat undangan pertama dari proyek wedding yang tersedia.</p>
+                  </div>
+                ) : (
+                  <div className="invitation-list">
+                    {invitations.map((invitation) => {
+                      const project = projects.find(
+                        (item) => item.id === invitation.wedding_id
+                      );
+                      const names = {
+                        minimalist: "Minimalist",
+                        floral: "Floral Elegant",
+                        traditional: "Traditional Indonesian",
+                      };
+
+                      return (
+                        <div className="invitation-list-item" key={invitation.id}>
+                          <div className="invitation-list-icon">▤</div>
+                          <div className="invitation-list-info">
+                            <strong>{project?.couple || "Proyek Wedding"}</strong>
+                            <span>{names[invitation.template]} · /undangan/{invitation.slug}</span>
+                          </div>
+                          <span className={invitation.is_published ? "invitation-status published" : "invitation-status draft"}>
+                            {invitation.is_published ? "Published" : "Draft"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
           {activePage !== "Dashboard" &&
-            activePage !== "Proyek Wedding" && (
+            activePage !== "Proyek Wedding" &&
+            activePage !== "Undangan Digital" && (
               <div className="module-placeholder">
                 <div className="placeholder-symbol">
-                  {activePage === "Undangan Digital"
-                    ? "▤"
-                    : activePage === "QR Wedding Album"
+                  {activePage === "QR Wedding Album"
                     ? "▦"
                     : activePage === "Media & Galeri"
-                    ? "▧"
-                    : "⚙"}
+                      ? "▧"
+                      : "⚙"}
                 </div>
                 <div className="eyebrow">WORKSPACE MODULE</div>
                 <h2>{activePage}</h2>
