@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import * as QRCode from "qrcode";
 
 type Project = {
   id: string;
@@ -22,6 +23,14 @@ type Invitation = {
   template: "minimalist" | "floral" | "traditional";
   is_published: boolean;
   content: InvitationContent;
+};
+
+type WeddingAlbum = {
+  id: string;
+  wedding_id: string;
+  slug: string;
+  is_active: boolean;
+  archived_at: string | null;
 };
 
 type InvitationContent = {
@@ -233,6 +242,12 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
   const [projects, setProjects] = useState<Project[]>([]);
   const [savingProject, setSavingProject] = useState(false);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [albums, setAlbums] = useState<WeddingAlbum[]>([]);
+  const [selectedAlbumWeddingId, setSelectedAlbumWeddingId] = useState("");
+  const [selectedAlbumId, setSelectedAlbumId] = useState("");
+  const [savingAlbum, setSavingAlbum] = useState(false);
+  const [updatingAlbumId, setUpdatingAlbumId] = useState("");
+  const [albumQr, setAlbumQr] = useState("");
   const [selectedWeddingId, setSelectedWeddingId] = useState("");
   const [selectedTemplate, setSelectedTemplate] =
     useState<Invitation["template"]>("minimalist");
@@ -359,6 +374,135 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadAlbums() {
+      const { data, error } = await supabase
+        .from("albums")
+        .select("id, wedding_id, slug, is_active, archived_at")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error(error);
+        if (active) showMessage("Gagal memuat album.");
+        return;
+      }
+
+      if (active) {
+        const loaded = (data || []) as WeddingAlbum[];
+        setAlbums(loaded);
+        if (loaded.length) setSelectedAlbumId((current) => current || loaded[0].id);
+      }
+    }
+
+    loadAlbums();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const album = albums.find((item) => item.id === selectedAlbumId);
+    setAlbumQr("");
+
+    if (!album) return;
+
+    QRCode.toDataURL(
+      `${window.location.origin}/album/${album.slug}`,
+      { width: 420, margin: 2, errorCorrectionLevel: "H" }
+    ).then((url) => {
+      if (active) setAlbumQr(url);
+    }).catch((error) => {
+      console.error(error);
+      if (active) showMessage("Gagal membuat QR Code.");
+    });
+
+    return () => { active = false; };
+  }, [albums, selectedAlbumId]);
+
+  async function createAlbum() {
+    if (!selectedAlbumWeddingId) {
+      showMessage("Pilih proyek wedding terlebih dahulu.");
+      return;
+    }
+
+    const project = projects.find((item) => item.id === selectedAlbumWeddingId);
+    if (!project) return;
+
+    if (albums.some((item) => item.wedding_id === selectedAlbumWeddingId)) {
+      showMessage("Proyek ini sudah memiliki album.");
+      return;
+    }
+
+    setSavingAlbum(true);
+
+    try {
+      const base = project.couple.toLowerCase()
+        .normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+
+      const slug = (base || "wedding-album") + "-" + Date.now().toString(36);
+
+      const { data, error } = await supabase
+        .from("albums")
+        .insert({
+          wedding_id: selectedAlbumWeddingId,
+          slug,
+          is_active: true,
+        })
+        .select("id, wedding_id, slug, is_active, archived_at")
+        .single();
+
+      if (error) {
+        console.error(error);
+        showMessage(error.code === "23505"
+          ? "Proyek ini sudah memiliki album."
+          : "Gagal menyimpan album. Periksa izin database.");
+        return;
+      }
+
+      const album = data as WeddingAlbum;
+      setAlbums((current) => [album, ...current]);
+      setSelectedAlbumId(album.id);
+      setSelectedAlbumWeddingId("");
+      showMessage("Album berhasil dibuat.");
+    } catch (error) {
+      console.error(error);
+      showMessage("Terjadi kesalahan saat membuat album.");
+    } finally {
+      setSavingAlbum(false);
+    }
+  }
+
+  async function toggleAlbumStatus(album: WeddingAlbum) {
+    setUpdatingAlbumId(album.id);
+
+    try {
+      const { data, error } = await supabase
+        .from("albums")
+        .update({ is_active: !album.is_active })
+        .eq("id", album.id)
+        .select("id, wedding_id, slug, is_active, archived_at")
+        .single();
+
+      if (error) {
+        console.error(error);
+        showMessage("Gagal mengubah status album.");
+        return;
+      }
+
+      setAlbums((current) => current.map((item) =>
+        item.id === album.id ? data as WeddingAlbum : item
+      ));
+
+      showMessage(data.is_active ? "Album diaktifkan." : "Album dinonaktifkan.");
+    } finally {
+      setUpdatingAlbumId("");
+    }
+  }
 
   async function createProject(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -1393,32 +1537,136 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
             </section>
           )}
 
-          {activePage !== "Dashboard" &&
-            activePage !== "Proyek Wedding" &&
-            activePage !== "Undangan Digital" && (
-              <div className="module-placeholder">
-                <div className="placeholder-symbol">
-                  {activePage === "QR Wedding Album"
-                    ? "▦"
-                    : activePage === "Media & Galeri"
-                      ? "▧"
-                      : "⚙"}
+          {activePage === "QR Wedding Album" && (
+            <section className="album-workspace">
+              <div className="album-intro">
+                <div>
+                  <div className="eyebrow">QR WEDDING ALBUM STUDIO</div>
+                  <h2>Kelola QR Wedding Album</h2>
+                  <p>Buat album dan bagikan QR Code kepada tamu.</p>
                 </div>
-                <div className="eyebrow">WORKSPACE MODULE</div>
-                <h2>{activePage}</h2>
-                <p>
-                  Modul ini sudah masuk dalam struktur workspace.
-                  Tahap selanjutnya adalah membangun fungsi lengkap
-                  dan menghubungkannya dengan database.
-                </p>
-                <button
-                  className="primary-button"
-                  onClick={() => setActivePage("Proyek Wedding")}
-                >
-                  Kembali ke Proyek Wedding →
+                <div className="album-total">
+                  <span>Total Album</span>
+                  <strong>{albums.length}</strong>
+                </div>
+              </div>
+
+              <div className="album-create-card">
+                <div className="eyebrow">CREATE NEW ALBUM</div>
+                <h3>Buat Album Wedding</h3>
+                <p>Satu proyek hanya dapat memiliki satu album.</p>
+                <label className="album-label">Pilih Proyek Wedding</label>
+                <select className="album-select" value={selectedAlbumWeddingId}
+                  onChange={(e) => setSelectedAlbumWeddingId(e.target.value)}>
+                  <option value="">Pilih proyek wedding...</option>
+                  {projects.filter((p) => !albums.some((a) => a.wedding_id === p.id))
+                    .map((p) => <option key={p.id} value={p.id}>{p.couple} — {p.date}</option>)}
+                </select>
+                <button className="primary-button album-create-button"
+                  disabled={savingAlbum || !selectedAlbumWeddingId}
+                  onClick={createAlbum}>
+                  {savingAlbum ? "Membuat Album..." : "+ Buat Album dan QR Code"}
                 </button>
               </div>
-            )}
+
+              <div className="album-content-grid">
+                <div className="album-list-card">
+                  <div className="eyebrow">YOUR ALBUMS</div>
+                  <h3>Daftar Album</h3>
+                  {albums.length === 0 ? (
+                    <div className="album-empty">
+                      <strong>Belum ada album</strong>
+                      <p>Pilih proyek wedding untuk membuat album pertama.</p>
+                    </div>
+                  ) : (
+                    <div className="album-list">
+                      {albums.map((album) => {
+                        const project = projects.find((p) => p.id === album.wedding_id);
+                        return (
+                          <div key={album.id}
+                            className={`album-list-item ${selectedAlbumId === album.id ? "selected" : ""}`}>
+                            <button className="album-select-item"
+                              onClick={() => setSelectedAlbumId(album.id)}>
+                              <strong>{project?.couple || "Wedding Album"}</strong>
+                              <span>{project?.event || "Album Wedding"}</span>
+                              <small>{album.slug}</small>
+                            </button>
+                            <span className={album.is_active ? "album-active" : "album-inactive"}>
+                              {album.is_active ? "Aktif" : "Nonaktif"}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="album-qr-card">
+                  <div className="eyebrow">ALBUM QR CODE</div>
+                  <h3>QR Code Album</h3>
+                  {(() => {
+                    const album = albums.find((a) => a.id === selectedAlbumId);
+                    if (!album) return <div className="album-empty">Pilih album terlebih dahulu.</div>;
+
+                    const project = projects.find((p) => p.id === album.wedding_id);
+                    const url = `${typeof window !== "undefined" ? window.location.origin : ""}/album/${album.slug}`;
+
+                    return (
+                      <>
+                        <div className="album-qr-project">
+                          <strong>{project?.couple || "Wedding Album"}</strong>
+                          <span>{project?.event || "Album pernikahan"}</span>
+                        </div>
+                        {albumQr
+                          ? <img className="album-qr-image" src={albumQr} alt="QR Code Wedding Album" />
+                          : <div className="album-qr-loading">Menyiapkan QR Code...</div>}
+                        <div className="album-url-label">LINK ALBUM</div>
+                        <div className="album-url">{url}</div>
+                        <div className="album-qr-actions">
+                          {albumQr && <a className="primary-button" href={albumQr}
+                            download={`QR-${album.slug}.png`}>Unduh QR PNG</a>}
+                          <button className="album-secondary-button"
+                            onClick={() => navigator.clipboard.writeText(url)
+                              .then(() => showMessage("Link berhasil disalin."))
+                              .catch(() => showMessage("Gagal menyalin link."))}>
+                            Salin Link
+                          </button>
+                        </div>
+                        <button className="album-status-button"
+                          disabled={updatingAlbumId === album.id}
+                          onClick={() => toggleAlbumStatus(album)}>
+                          {updatingAlbumId === album.id ? "Memproses..." :
+                            album.is_active ? "Nonaktifkan Album" : "Aktifkan Album"}
+                        </button>
+                        <p className="album-note">Fitur unggah foto dan video akan ditambahkan setelah tahap QR ini selesai.</p>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activePage === "Media & Galeri" && (
+            <div className="module-placeholder">
+              <div className="placeholder-symbol">▧</div>
+              <div className="eyebrow">WORKSPACE MODULE</div>
+              <h2>Media & Galeri</h2>
+              <p>Moderasi dan unduhan media akan dibangun setelah alur album selesai.</p>
+              <button className="primary-button" onClick={() => setActivePage("QR Wedding Album")}>
+                Buka QR Wedding Album →
+              </button>
+            </div>
+          )}
+
+          {activePage === "Pengaturan" && (
+            <div className="module-placeholder">
+              <div className="placeholder-symbol">⚙</div>
+              <div className="eyebrow">WORKSPACE MODULE</div>
+              <h2>Pengaturan</h2>
+              <p>Pengaturan workspace akan tersedia pada tahap berikutnya.</p>
+            </div>
+          )}
 
           <footer className="footer">
             <span>© 2026 WEDDING ORGANIZER STUDIO</span>

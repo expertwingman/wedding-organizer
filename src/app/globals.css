@@ -1965,3 +1965,47 @@ button {
   .preview-event-grid { grid-template-columns: 1fr; }
   .invitation-preview-button { margin-bottom: 6px; }
 }
+
+
+/* QR WEDDING ALBUM */
+.album-workspace { display:flex; flex-direction:column; gap:24px; }
+.album-intro { display:flex; align-items:center; justify-content:space-between; gap:20px; }
+.album-intro h2 { margin:8px 0; font:400 30px Georgia,serif; color:#302a22; }
+.album-intro p,.album-create-card>p { margin:0; color:#82796d; font-size:13px; line-height:1.7; }
+.album-total,.album-create-card,.album-list-card,.album-qr-card { padding:24px; border:1px solid #e9dfcf; border-radius:14px; background:#fff; }
+.album-total span,.album-total strong { display:block; }
+.album-total span { color:#8b8174; font-size:12px; }
+.album-total strong { color:#9a7b49; font:400 30px Georgia,serif; }
+.album-create-card h3,.album-list-card h3,.album-qr-card h3 { margin:8px 0 12px; color:#342d24; font:400 23px Georgia,serif; }
+.album-label { display:block; margin:20px 0 8px; color:#62594e; font-size:12px; font-weight:700; }
+.album-select { width:100%; max-width:520px; min-height:46px; padding:0 13px; border:1px solid #e6ddcf; border-radius:8px; background:#fff; }
+.album-create-button { display:block; margin-top:16px; }
+.album-content-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(280px,.85fr); gap:20px; align-items:start; }
+.album-empty { display:flex; min-height:150px; flex-direction:column; justify-content:center; align-items:center; color:#82796d; text-align:center; }
+.album-empty p { font-size:12px; }
+.album-list { display:flex; flex-direction:column; gap:10px; margin-top:18px; }
+.album-list-item { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:13px; border:1px solid #eee7dc; border-radius:9px; }
+.album-list-item.selected { border-color:#b99a64; background:#fcfaf6; }
+.album-select-item { display:flex; min-width:0; flex:1; flex-direction:column; align-items:flex-start; gap:4px; border:0; background:transparent; text-align:left; cursor:pointer; }
+.album-select-item strong { color:#41382d; font-size:13px; }
+.album-select-item span,.album-select-item small { color:#82796d; font-size:11px; }
+.album-select-item small { overflow-wrap:anywhere; }
+.album-active,.album-inactive { padding:5px 9px; border-radius:20px; font-size:10px; }
+.album-active { background:#edf5ed; color:#49734b; }
+.album-inactive { background:#f5eeee; color:#956464; }
+.album-qr-card { text-align:center; }
+.album-qr-card>.eyebrow,.album-qr-card>h3 { text-align:left; }
+.album-qr-project { display:flex; flex-direction:column; gap:5px; margin:18px 0; }
+.album-qr-project strong { color:#40372d; font:400 19px Georgia,serif; }
+.album-qr-project span { color:#8a8074; font-size:12px; }
+.album-qr-image { display:block; width:min(100%,280px); height:auto; margin:10px auto 20px; padding:10px; border:1px solid #eee7dc; border-radius:10px; }
+.album-qr-loading { display:grid; width:220px; height:220px; margin:15px auto; place-items:center; background:#f8f5ef; color:#82796d; font-size:12px; }
+.album-url-label { margin:12px 0 6px; color:#9a7b49; font-size:10px; font-weight:700; letter-spacing:1px; }
+.album-url { overflow-wrap:anywhere; padding:10px; border-radius:7px; background:#f8f5ef; color:#62594e; font-size:11px; }
+.album-qr-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:9px; margin-top:16px; }
+.album-qr-actions a { text-decoration:none; }
+.album-secondary-button,.album-status-button { padding:10px 14px; border:1px solid #d9cbb5; border-radius:7px; background:#fff; color:#79613c; font-size:12px; font-weight:600; cursor:pointer; }
+.album-status-button { margin-top:14px; }
+.album-note { margin-top:16px; color:#8b8174; font-size:11px; line-height:1.7; }
+@media(max-width:760px) { .album-content-grid { grid-template-columns:1fr; } .album-create-card,.album-list-card,.album-qr-card { padding:18px; } }
+@media(max-width:430px) { .album-intro { flex-direction:column; align-items:flex-start; } }
