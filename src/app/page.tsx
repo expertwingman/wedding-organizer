@@ -240,6 +240,7 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
   const [editingInvitationId, setEditingInvitationId] = useState("");
   const [previewInvitation, setPreviewInvitation] = useState<Invitation | null>(null);
   const [savingEditor, setSavingEditor] = useState(false);
+  const [publishingInvitationId, setPublishingInvitationId] = useState("");
   const [editorContent, setEditorContent] = useState<InvitationContent>({
     groom_name: "",
     bride_name: "",
@@ -554,6 +555,50 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
       showMessage("Terjadi kesalahan saat menyimpan undangan.");
     } finally {
       setSavingEditor(false);
+    }
+  }
+
+  async function toggleInvitationPublication(invitation: Invitation) {
+    setPublishingInvitationId(invitation.id);
+
+    try {
+      const nextStatus = !invitation.is_published;
+
+      const { data, error } = await supabase
+        .from("invitations")
+        .update({ is_published: nextStatus })
+        .eq("id", invitation.id)
+        .select("id, wedding_id, slug, template, is_published, content")
+        .single();
+
+      if (error) {
+        console.error("Gagal mengubah publikasi undangan:", error);
+        showMessage("Gagal mengubah status publikasi. Periksa koneksi dan izin Supabase.");
+        return;
+      }
+
+      setInvitations((current) =>
+        current.map((item) =>
+          item.id === invitation.id
+            ? {
+                ...data,
+                template: data.template as Invitation["template"],
+                content: data.content as InvitationContent,
+              }
+            : item
+        )
+      );
+
+      showMessage(
+        nextStatus
+          ? "Undangan berhasil dipublikasikan. Tamu sekarang dapat membuka URL undangan."
+          : "Publikasi dibatalkan. Tamu tidak dapat membuka undangan."
+      );
+    } catch (error) {
+      console.error(error);
+      showMessage("Terjadi kesalahan saat mengubah publikasi.");
+    } finally {
+      setPublishingInvitationId("");
     }
   }
 
@@ -1310,6 +1355,32 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
                           >
                             Edit
                           </button>
+                          <button
+                            type="button"
+                            className="invitation-edit-button"
+                            disabled={publishingInvitationId === invitation.id}
+                            onClick={() => toggleInvitationPublication(invitation)}
+                          >
+                            {publishingInvitationId === invitation.id
+                              ? "Memproses..."
+                              : invitation.is_published
+                                ? "Batalkan Publikasi"
+                                : "Publikasikan"}
+                          </button>
+                          <a
+                            className="invitation-preview-button"
+                            href={`/undangan/${invitation.slug}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{
+                              display: "inline-block",
+                              textDecoration: "none",
+                              opacity: invitation.is_published ? 1 : 0.45,
+                              pointerEvents: invitation.is_published ? "auto" : "none",
+                            }}
+                          >
+                            Buka URL
+                          </a>
                           <span className={invitation.is_published ? "invitation-status published" : "invitation-status draft"}>
                             {invitation.is_published ? "Published" : "Draft"}
                           </span>
