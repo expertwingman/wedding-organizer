@@ -25,6 +25,17 @@ type Invitation = {
   content: InvitationContent;
 };
 
+type ModerationMedia = {
+  id: string;
+  album_id: string;
+  uploader_name: string | null;
+  caption: string | null;
+  media_type: string;
+  created_at: string;
+  status: string;
+  url: string;
+};
+
 type WeddingAlbum = {
   id: string;
   wedding_id: string;
@@ -248,6 +259,11 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
   const [savingAlbum, setSavingAlbum] = useState(false);
   const [updatingAlbumId, setUpdatingAlbumId] = useState("");
   const [albumQr, setAlbumQr] = useState("");
+  const [moderationItems, setModerationItems] = useState<ModerationMedia[]>([]);
+  const [moderationLoading, setModerationLoading] = useState(false);
+  const [moderationFilter, setModerationFilter] = useState("pending");
+  const [moderationBusyId, setModerationBusyId] = useState("");
+
   const [selectedWeddingId, setSelectedWeddingId] = useState("");
   const [selectedTemplate, setSelectedTemplate] =
     useState<Invitation["template"]>("minimalist");
@@ -420,6 +436,80 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
 
     return () => { active = false; };
   }, [albums, selectedAlbumId]);
+
+
+  async function loadModeration() {
+    const album = albums.find((item) => item.id === selectedAlbumId);
+    if (!album) {
+      setModerationItems([]);
+      return;
+    }
+
+    setModerationLoading(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        showMessage("Sesi login berakhir. Silakan login kembali.");
+        return;
+      }
+
+      const response = await fetch(
+        `/api/albums/${encodeURIComponent(album.slug)}/moderation`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Gagal memuat media.");
+      }
+
+      setModerationItems(result.media || []);
+    } catch (error) {
+      console.error(error);
+      showMessage(error instanceof Error ? error.message : "Gagal memuat media.");
+    } finally {
+      setModerationLoading(false);
+    }
+  }
+
+  async function moderateMedia(mediaId: string, action: "approve" | "hide" | "reject" | "delete") {
+    const album = albums.find((item) => item.id === selectedAlbumId);
+    if (!album) return;
+
+    if (action === "delete" && !window.confirm("Hapus foto ini secara permanen?")) {
+      return;
+    }
+
+    setModerationBusyId(mediaId);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Sesi login berakhir. Silakan login kembali.");
+
+      const response = await fetch(
+        `/api/albums/${encodeURIComponent(album.slug)}/moderation`,
+        {
+          method: action === "delete" ? "DELETE" : "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ media_id: mediaId, action }),
+        }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Tindakan gagal.");
+
+      showMessage(result.message || "Status media berhasil diperbarui.");
+      await loadModeration();
+    } catch (error) {
+      console.error(error);
+      showMessage(error instanceof Error ? error.message : "Tindakan gagal.");
+    } finally {
+      setModerationBusyId("");
+    }
+  }
 
   async function createAlbum() {
     if (!selectedAlbumWeddingId) {
@@ -1648,15 +1738,116 @@ function DashboardContent({ userEmail, onLogout }: { userEmail: string; onLogout
           )}
 
           {activePage === "Media & Galeri" && (
-            <div className="module-placeholder">
-              <div className="placeholder-symbol">▧</div>
-              <div className="eyebrow">WORKSPACE MODULE</div>
-              <h2>Media & Galeri</h2>
-              <p>Moderasi dan unduhan media akan dibangun setelah alur album selesai.</p>
-              <button className="primary-button" onClick={() => setActivePage("QR Wedding Album")}>
-                Buka QR Wedding Album →
-              </button>
-            </div>
+            <section style={{ display: "grid", gap: 20 }}>
+              <div>
+                <div className="eyebrow">ALBUM MODERATION</div>
+                <h2>Media & Galeri</h2>
+                <p>Periksa dan kelola foto yang dikirim melalui QR Wedding Album.</p>
+              </div>
+
+              <div className="workspace-card" style={{ padding: 20 }}>
+                <label style={{ display: "block", marginBottom: 8, fontWeight: 600 }}>
+                  Pilih proyek wedding
+                </label>
+                <select
+                  value={selectedAlbumId}
+                  onChange={(event) => setSelectedAlbumId(event.target.value)}
+                  style={{ width: "100%", maxWidth: 480, padding: 12, borderRadius: 8 }}
+                >
+                  <option value="">Pilih album</option>
+                  {albums.map((album) => {
+                    const project = projects.find((item) => item.id === album.wedding_id);
+                    return (
+                      <option key={album.id} value={album.id}>
+                        {project?.couple || album.slug}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
+                  <button className="primary-button" onClick={loadModeration} disabled={!selectedAlbumId || moderationLoading}>
+                    {moderationLoading ? "Memuat..." : "Muat Media"}
+                  </button>
+                  <button className="secondary-button" onClick={() => setActivePage("QR Wedding Album")}>
+                    Buka QR Album
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {[
+                  ["pending", "Menunggu persetujuan"],
+                  ["visible", "Sudah tampil"],
+                  ["hidden", "Disembunyikan"],
+                  ["rejected", "Ditolak"],
+                  ["all", "Semua"],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    className={moderationFilter === value ? "primary-button" : "secondary-button"}
+                    onClick={() => setModerationFilter(value)}
+                  >
+                    {label}
+                    {value === "pending" ? ` (${moderationItems.filter((item) => item.status === "pending").length})` : ""}
+                  </button>
+                ))}
+              </div>
+
+              {moderationLoading && <p>Memuat media album...</p>}
+
+              {!moderationLoading && !selectedAlbumId && (
+                <p>Pilih proyek wedding terlebih dahulu.</p>
+              )}
+
+              {!moderationLoading && selectedAlbumId && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 16 }}>
+                  {moderationItems
+                    .filter((item) => moderationFilter === "all" || item.status === moderationFilter)
+                    .map((item) => (
+                      <article key={item.id} className="workspace-card" style={{ padding: 12, minWidth: 0 }}>
+                        <img
+                          src={item.url}
+                          alt={item.caption || "Foto album wedding"}
+                          style={{ width: "100%", height: 190, objectFit: "cover", borderRadius: 8, background: "#eee" }}
+                        />
+                        <div style={{ padding: "10px 2px" }}>
+                          <strong>{item.uploader_name || "Tamu"}</strong>
+                          <p style={{ margin: "5px 0", overflowWrap: "anywhere" }}>
+                            {item.caption || "Tidak ada keterangan"}
+                          </p>
+                          <small>Status: {item.status}</small>
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                          {item.status !== "visible" && (
+                            <button className="primary-button" disabled={moderationBusyId === item.id} onClick={() => moderateMedia(item.id, "approve")}>
+                              Setujui
+                            </button>
+                          )}
+                          {item.status === "visible" && (
+                            <button className="secondary-button" disabled={moderationBusyId === item.id} onClick={() => moderateMedia(item.id, "hide")}>
+                              Sembunyikan
+                            </button>
+                          )}
+                          {item.status !== "rejected" && (
+                            <button className="secondary-button" disabled={moderationBusyId === item.id} onClick={() => moderateMedia(item.id, "reject")}>
+                              Tolak
+                            </button>
+                          )}
+                          <button className="secondary-button" disabled={moderationBusyId === item.id} onClick={() => moderateMedia(item.id, "delete")}>
+                            Hapus
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                </div>
+              )}
+
+              {!moderationLoading && selectedAlbumId &&
+                moderationItems.filter((item) => moderationFilter === "all" || item.status === moderationFilter).length === 0 && (
+                  <p>Belum ada media pada kategori ini.</p>
+                )}
+            </section>
           )}
 
           {activePage === "Pengaturan" && (
